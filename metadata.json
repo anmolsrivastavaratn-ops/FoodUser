@@ -1,0 +1,7 @@
+{
+  "name": "FlashBite",
+  "description": "A real-time food ordering platform featuring limited-time flash deals with live countdowns and dynamic stock tracking.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restaurant Menu Widget</title>
+    <!-- Supabase CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f9fafb;
+            padding: 20px;
+        }
+        #menu-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .menu-card {
+            background: white;
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s;
+        }
+        .menu-card:hover {
+            transform: translateY(-4px);
+        }
+        .menu-card img {
+            width: 100%;
+            height: 160px;
+            object-fit: cover;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+        .menu-card h3 {
+            margin: 0 0 4px 0;
+            font-size: 1.1rem;
+            color: #111827;
+        }
+        .category {
+            color: #6b7280;
+            font-size: 0.875rem;
+            margin: 0 0 12px 0;
+        }
+        .price-section {
+            font-size: 1.25rem;
+            font-weight: bold;
+            color: #059669;
+            margin-bottom: 16px;
+        }
+        .grab-deal {
+            width: 100%;
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .grab-deal:hover {
+            background-color: #1d4ed8;
+        }
+    </style>
+</head>
+<body>
+
+    <h2 style="text-align: center; margin-bottom: 30px;">Our Live Menu</h2>
+    <div id="menu-container">
+        <p style="text-align: center; width: 100%; color: #6b7280;">Loading menu...</p>
+    </div>
+
+    <script>
+        // 1. Supabase Client Setup (Dost ki website par ye hona chahiye)
+        const { createClient } = supabase; // Agar CDN use kar rahe hain
+        
+        // Replace these with your actual Supabase URL and Anon Key
+        const _supabase = createClient('YOUR_SUPABASE_URL', 'YOUR_SUPABASE_ANON_KEY');
+
+        async function fetchMenuAndShowPrice() {
+            try {
+                // 2. Menu items fetch karein
+                const { data: menuItems, error } = await _supabase
+                    .from('menu')
+                    .select('*')
+                    .eq('is_available', true);
+
+                if (error) throw error;
+
+                // 3. Items ko HTML mein render karein
+                const menuContainer = document.getElementById('menu-container');
+                menuContainer.innerHTML = ''; // Purana content clear karein
+
+                if (!menuItems || menuItems.length === 0) {
+                    menuContainer.innerHTML = '<p style="text-align: center; width: 100%;">No menu items available right now.</p>';
+                    return;
+                }
+
+                menuItems.forEach(item => {
+                    // Price check: Agar price null ya undefined hai toh 0 dikhayein
+                    // parseFloat ensures ki value number hi ho
+                    // Note: Schema uses discount_price, falling back to price if it exists
+                    const rawPrice = item.discount_price !== undefined ? item.discount_price : item.price;
+                    const price = parseFloat(rawPrice) || 0;
+                    
+                    const itemHTML = `
+                        <div class="menu-card">
+                            <img src="${item.image_url || item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80'}" alt="${item.name}">
+                            <h3>${item.name}</h3>
+                            <p class="category">${item.category || 'Food'}</p>
+                            
+                            <div class="price-section">
+                                <!-- Yahan price sahi se dikhega -->
+                                <span class="currency">₹</span>
+                                <span class="amount">${price.toFixed(2)}</span>
+                            </div>
+                            
+                            <button class="grab-deal">Grab Deal</button>
+                        </div>
+                    `;
+                    menuContainer.innerHTML += itemHTML;
+                });
+            } catch (err) {
+                console.error('Error fetching menu:', err);
+                document.getElementById('menu-container').innerHTML = '<p style="text-align: center; width: 100%; color: red;">Failed to load menu.</p>';
+            }
+        }
+
+        // Function call karein
+        fetchMenuAndShowPrice();
+    </script>
+</body>
+</html>
