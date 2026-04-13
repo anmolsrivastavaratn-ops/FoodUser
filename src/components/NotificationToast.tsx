@@ -14,9 +14,11 @@ export function NotificationToast() {
     switch (status) {
       case 'ACCEPTED': return <CheckCircle2 className="w-5 h-5 text-green-500" />;
       case 'PREPARING': return <ChefHat className="w-5 h-5 text-orange-500" />;
+      case 'PREPARED': return <CheckCircle2 className="w-5 h-5 text-emerald-500" />;
       case 'OUT_FOR_DELIVERY': return <Truck className="w-5 h-5 text-blue-500" />;
       case 'DELIVERED': return <CheckCircle2 className="w-5 h-5 text-green-600" />;
       case 'REJECTED': return <AlertCircle className="w-5 h-5 text-red-500" />;
+      case 'NEW_OFFER': return <Bell className="w-5 h-5 text-orange-500" />;
       default: return <Info className="w-5 h-5 text-brand-neon" />;
     }
   };
@@ -32,7 +34,11 @@ export function NotificationToast() {
         >
           <div 
             onClick={() => {
-              navigate(`/order/${activeToast.orderId}`);
+              if (activeToast.orderId) {
+                navigate(`/order/${activeToast.orderId}`);
+              } else {
+                navigate('/');
+              }
               closeToast();
             }}
             className="bg-white rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.15)] border border-gray-100 p-4 flex items-start gap-4 cursor-pointer hover:scale-[1.02] transition-transform active:scale-[0.98]"

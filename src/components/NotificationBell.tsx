@@ -27,9 +27,11 @@ export function NotificationBell() {
     switch (status) {
       case 'ACCEPTED': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
       case 'PREPARING': return <ChefHat className="w-4 h-4 text-orange-500" />;
+      case 'PREPARED': return <CheckCircle2 className="w-4 h-4 text-emerald-500" />;
       case 'OUT_FOR_DELIVERY': return <Truck className="w-4 h-4 text-blue-500" />;
       case 'DELIVERED': return <CheckCircle2 className="w-4 h-4 text-green-600" />;
       case 'REJECTED': return <AlertCircle className="w-4 h-4 text-red-500" />;
+      case 'NEW_OFFER': return <Bell className="w-4 h-4 text-orange-500" />;
       default: return <Info className="w-4 h-4 text-brand-neon" />;
     }
   };
@@ -95,7 +97,11 @@ export function NotificationBell() {
                       key={notif.id}
                       onClick={() => {
                         markAsRead(notif.id);
-                        navigate(`/order/${notif.orderId}`);
+                        if (notif.orderId) {
+                          navigate(`/order/${notif.orderId}`);
+                        } else {
+                          navigate('/');
+                        }
                         setIsOpen(false);
                       }}
                       className={`p-4 flex gap-4 cursor-pointer transition-colors hover:bg-gray-50 ${!notif.isRead ? 'bg-brand-neon/5' : ''}`}

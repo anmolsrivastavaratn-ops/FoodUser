@@ -5,9 +5,10 @@ import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, cn } from '../lib/utils';
-import { Trash2, ArrowRight, ShoppingBag, AlertCircle, MapPin, Tag, CreditCard, Wallet, Banknote, Loader2, X, CheckCircle2, Phone } from 'lucide-react';
+import { Trash2, ArrowRight, ShoppingBag, AlertCircle, MapPin, Tag, CreditCard, Loader2, X, CheckCircle2, Phone, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../lib/supabase';
+import { createRazorpayOrder, openRazorpayCheckout, verifyRazorpayPayment } from '../lib/razorpay';
 
 export function Cart() {
   const { items, removeFromCart, updateQuantity, total, clearCart } = useCart();
@@ -47,11 +48,12 @@ export function Cart() {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   
-  // Payment State
-  const [paymentMethod, setPaymentMethod] = useState('COD');
+  // Payment State - Online only (Razorpay)
+  const [paymentMethod] = useState('ONLINE');
 
-  const deliveryFee = 40;
-  const platformFee = 10;
+  const deliveryFee = total < 120 ? 32 : total < 170 ? 34 : 35;
+  const platformFee = total < 100 ? 12 : total < 170 ? 13 : total <= 300 ? 15 : 16;
+  const packagingFee = 10;
   
   let discountAmount = 0;
   if (appliedCoupon) {
@@ -62,7 +64,7 @@ export function Cart() {
     }
   }
   
-  const finalTotal = total + deliveryFee + platformFee - discountAmount;
+  const finalTotal = total + deliveryFee + platformFee + packagingFee - discountAmount;
 
   const handleApplyCoupon = async () => {
     const restaurantId = items[0]?.restaurant_id;
@@ -146,9 +148,9 @@ export function Cart() {
     try {
       const restaurantId = items[0]?.restaurant_id || null;
       
-      // Use upsert to ensure user record exists and is updated
+      // Update user profile
       if (user) {
-        const { error: userError } = await supabase
+        await supabase
           .from('users')
           .upsert({ 
             id: user.id,
@@ -157,47 +159,56 @@ export function Cart() {
             phone: finalPhone,
             role: user.role || 'user'
           });
-        
-        if (userError) {
-          console.warn('User profile update failed:', userError);
-          // We continue even if profile update fails, as the order is more important
-        }
       }
 
-      const { data: supabaseOrder, error: supabaseError } = await supabase
-        .from('orders')
-        .insert([{
-          restaurant_id: restaurantId,
-          user_id: user.id,
-          customer_name: user.name,
-          customer_phone: finalPhone,
-          delivery_address: finalAddress,
-          items: items.map(i => ({ id: i.id, title: i.title, quantity: i.quantity, price: i.discount_price })),
-          food_amount: total,
-          delivery_fee: deliveryFee,
-          platform_fee: platformFee,
-          discount_amount: discountAmount,
-          coupon_code: appliedCoupon ? appliedCoupon.coupon_code : null,
-          payment_method: paymentMethod,
-          payment_status: 'pending',
-          payment_verified: false,
-          total_amount: finalTotal,
-          status: 'PLACED'
-        }])
-        .select()
-        .single();
+      // Step 1: Create Razorpay order via Edge Function
+      const razorpayOrder = await createRazorpayOrder(finalTotal);
 
-      if (supabaseError) {
-        throw new Error(supabaseError.message);
-      }
+      // Step 2: Open Razorpay checkout popup
+      const paymentResult = await openRazorpayCheckout({
+        orderId: razorpayOrder.id,
+        keyId: razorpayOrder.key_id,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        customerName: user.name || 'Customer',
+        customerPhone: finalPhone,
+        description: `FlashBite Order - ${items.length} item(s)`,
+      });
 
-      if (supabaseOrder) {
+      // Step 3: Verify payment & create order via Edge Function
+      const orderData = {
+        restaurant_id: restaurantId,
+        user_id: user.id,
+        customer_name: user.name,
+        customer_phone: finalPhone,
+        delivery_address: finalAddress,
+        items: items.map(i => ({ id: i.id, title: i.title, quantity: i.quantity, price: i.discount_price })),
+        food_amount: total,
+        delivery_fee: deliveryFee,
+        platform_fee: platformFee,
+        discount_amount: discountAmount,
+        coupon_code: appliedCoupon ? appliedCoupon.coupon_code : null,
+        total_amount: finalTotal,
+      };
+
+      const verification = await verifyRazorpayPayment({
+        razorpay_order_id: paymentResult.razorpay_order_id,
+        razorpay_payment_id: paymentResult.razorpay_payment_id,
+        razorpay_signature: paymentResult.razorpay_signature,
+        order_data: orderData,
+      });
+
+      if (verification.success) {
         setShowAddressModal(false);
         clearCart();
-        navigate(`/order/${supabaseOrder.id}`);
+        navigate(`/order/${verification.order_id}`);
       }
     } catch (err: any) {
-      setError(err.message || 'Checkout failed. Please try again.');
+      if (err.message === 'Payment cancelled by user') {
+        setError('Payment cancelled. You can try again.');
+      } else {
+        setError(err.message || 'Payment failed. Please try again.');
+      }
     } finally {
       setIsCheckingOut(false);
     }
@@ -362,14 +373,18 @@ export function Cart() {
           <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
             <h3 className="font-bold text-lg mb-4 text-gray-900">Payment Method</h3>
             <div className="space-y-3">
-              <label className={cn(
-                "flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors",
-                paymentMethod === 'COD' ? "border-brand-neon bg-brand-neon/5" : "border-gray-100 hover:border-gray-200"
-              )}>
-                <input type="radio" name="payment" value="COD" checked={paymentMethod === 'COD'} onChange={(e) => setPaymentMethod(e.target.value)} className="hidden" />
-                <Banknote className={cn("w-5 h-5", paymentMethod === 'COD' ? "text-brand-neon" : "text-gray-400")} />
-                <span className={paymentMethod === 'COD' ? "text-gray-900 font-bold" : "text-gray-600"}>Cash on Delivery (Pay via QR at delivery)</span>
-              </label>
+              <div className="flex items-center gap-3 p-4 rounded-xl border-2 border-brand-neon bg-brand-neon/5">
+                <CreditCard className="w-5 h-5 text-brand-neon" />
+                <div className="flex-1">
+                  <span className="text-gray-900 font-bold">Pay Online</span>
+                  <p className="text-xs text-gray-400 mt-0.5">UPI, Cards, Wallets, Net Banking</p>
+                </div>
+                <Shield className="w-4 h-4 text-green-500" />
+              </div>
+              <div className="flex items-center gap-2 justify-center">
+                <Shield className="w-3 h-3 text-green-500" />
+                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Secured by Razorpay</p>
+              </div>
             </div>
           </div>
         </div>
@@ -388,6 +403,10 @@ export function Cart() {
           <div className="flex justify-between text-gray-500">
             <span>Platform Fee</span>
             <span>{formatCurrency(platformFee)}</span>
+          </div>
+          <div className="flex justify-between text-gray-500">
+            <span>Restaurant Packaging</span>
+            <span>{formatCurrency(packagingFee)}</span>
           </div>
           {appliedCoupon && (
             <div className="flex justify-between text-brand-neon font-medium">

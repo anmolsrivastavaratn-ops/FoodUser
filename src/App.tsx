@@ -8,6 +8,7 @@ import { CartProvider } from './context/CartContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { NotificationToast } from './components/NotificationToast';
 import { PWAInstallPopup } from './components/PWAInstallPopup';
+import { NotificationPermission } from './components/NotificationPermission';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
 import { Home } from './pages/Home';
@@ -47,6 +48,7 @@ export default function App() {
               <div className="min-h-screen flex flex-col">
                 <NotificationToast />
                 <PWAInstallPopup />
+                <NotificationPermission />
                 <Navbar />
               <main className="flex-1">
                 <AuthGuard>

@@ -1,19 +1,21 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { Bell, CheckCircle2, Package, Truck, ChefHat, AlertCircle, Info } from 'lucide-react';
+import { showNativeNotification, getNotificationPermission } from '../lib/pushNotifications';
+import { getFCMToken, onFCMMessage, sendFirebaseConfigToSW, isFirebaseConfigured } from '../lib/firebase';
 
 export interface Notification {
   id: string;
-  orderId: string;
+  orderId?: string;
   title: string;
   message: string;
   status: string;
   timestamp: Date;
   isRead: boolean;
   type: 'success' | 'info' | 'warning';
+  category: 'order' | 'offer' | 'general';
 }
 
 interface NotificationContextType {
@@ -25,6 +27,8 @@ interface NotificationContextType {
   clearNotifications: () => void;
   activeToast: Notification | null;
   closeToast: () => void;
+  notificationPermission: NotificationPermission | 'unsupported';
+  fcmEnabled: boolean;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
@@ -35,14 +39,91 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [activeToast, setActiveToast] = useState<Notification | null>(null);
-  const audioRef = React.useRef<HTMLAudioElement | null>(null);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(
+    getNotificationPermission()
+  );
+  const [fcmEnabled, setFcmEnabled] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fcmInitializedRef = useRef(false);
 
+  // Initialize audio
   useEffect(() => {
     audioRef.current = new Audio(NOTIFICATION_SOUND_URL);
   }, []);
 
+  // Track permission changes
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const current = getNotificationPermission();
+      setNotificationPermission(current);
+    }, 2000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // ─── FCM Setup ───
+  useEffect(() => {
+    if (!user || fcmInitializedRef.current) return;
+    if (notificationPermission !== 'granted') return;
+    if (!isFirebaseConfigured) return;
+
+    async function setupFCM() {
+      try {
+        // Send Firebase config to Service Worker for background messages
+        await sendFirebaseConfigToSW();
+
+        // Get FCM token
+        const token = await getFCMToken();
+        if (token) {
+          // Save FCM token to Supabase
+          const { error } = await supabase
+            .from('push_subscriptions')
+            .upsert(
+              {
+                user_id: user!.id,
+                fcm_token: token,
+                device_info: navigator.userAgent.substring(0, 200),
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'user_id,fcm_token' }
+            );
+
+          if (error) {
+            console.warn('[FlashBite] Failed to save FCM token:', error.message);
+          } else {
+            console.info('[FlashBite] FCM token saved to Supabase ✅');
+            setFcmEnabled(true);
+          }
+        }
+
+        // Listen for foreground FCM messages
+        const unsubscribe = onFCMMessage((payload) => {
+          const data = payload.data || {};
+          const notification = payload.notification || {};
+
+          addNotification({
+            orderId: data.orderId,
+            title: notification.title || data.title || 'FlashBite',
+            message: notification.body || data.body || 'New update!',
+            status: data.status || 'INFO',
+            type: data.type === 'warning' ? 'warning' : data.type === 'success' ? 'success' : 'info',
+            category: data.category || 'general',
+          });
+        });
+
+        fcmInitializedRef.current = true;
+
+        return unsubscribe;
+      } catch (err) {
+        console.warn('[FlashBite] FCM setup failed:', err);
+      }
+    }
+
+    setupFCM();
+  }, [user, notificationPermission]);
+
   const playSound = useCallback(() => {
     if (audioRef.current) {
+      audioRef.current.currentTime = 0;
       audioRef.current.play().catch(err => console.warn('Sound play failed:', err));
     }
   }, []);
@@ -50,20 +131,40 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const addNotification = useCallback((notif: Omit<Notification, 'id' | 'timestamp' | 'isRead'>) => {
     const newNotif: Notification = {
       ...notif,
-      id: Math.random().toString(36).substring(7),
+      id: Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
       timestamp: new Date(),
       isRead: false,
     };
 
-    setNotifications(prev => [newNotif, ...prev].slice(0, 20)); // Keep last 20
+    setNotifications(prev => [newNotif, ...prev].slice(0, 30)); // Keep last 30
     setActiveToast(newNotif);
     playSound();
+
+    // ── Show Native OS Notification ──
+    if (notificationPermission === 'granted') {
+      const notifData: Record<string, any> = {
+        type: notif.category || 'general',
+      };
+      if (notif.orderId) {
+        notifData.orderId = notif.orderId;
+      }
+
+      showNativeNotification(notif.title, notif.message, {
+        tag: notif.category === 'offer'
+          ? 'flashbite-offer'
+          : notif.orderId
+            ? `flashbite-order-${notif.orderId}`
+            : 'flashbite-general',
+        data: notifData,
+        requireInteraction: notif.category === 'order',
+      });
+    }
 
     // Auto-close toast after 5 seconds
     setTimeout(() => {
       setActiveToast(current => current?.id === newNotif.id ? null : current);
     }, 5000);
-  }, [playSound]);
+  }, [playSound, notificationPermission]);
 
   const markAsRead = (id: string) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
@@ -79,10 +180,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   const closeToast = () => setActiveToast(null);
 
+  // ─── Supabase Realtime: Order Status Changes ───
   useEffect(() => {
     if (!user) return;
 
-    const channel = supabase
+    const ordersChannel = supabase
       .channel(`user-notifications-${user.id}`)
       .on(
         'postgres_changes',
@@ -134,7 +236,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
                 type = 'warning';
                 break;
               default:
-                return; // Don't notify for other status changes
+                return;
             }
 
             addNotification({
@@ -142,20 +244,63 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
               title,
               message,
               status: newOrder.status,
-              type
+              type,
+              category: 'order',
             });
           }
         }
       )
       .subscribe((status) => {
         if (status === 'CLOSED') {
-          // Optional: Handle reconnection logic if needed, though Supabase handles most of it
-          console.log('Realtime connection closed, retrying...');
+          console.log('[FlashBite] Orders realtime connection closed');
         }
       });
 
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(ordersChannel);
+    };
+  }, [user, addNotification]);
+
+  // ─── Supabase Realtime: New Offers (for ALL users) ───
+  useEffect(() => {
+    if (!user) return;
+
+    const offersChannel = supabase
+      .channel('new-offers-global')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'offers',
+        },
+        (payload) => {
+          const newOffer = payload.new;
+
+          // Only notify for active offers
+          if (newOffer.is_active === false) return;
+
+          const discountText = newOffer.discount_type === 'percentage'
+            ? `${newOffer.value}% OFF`
+            : `₹${newOffer.value} OFF`;
+
+          addNotification({
+            title: `New Offer! 🔥 ${discountText}`,
+            message: newOffer.title + (newOffer.description ? ` - ${newOffer.description}` : '') + ` | Code: ${newOffer.coupon_code}`,
+            status: 'NEW_OFFER',
+            type: 'success',
+            category: 'offer',
+          });
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.log('[FlashBite] Offers realtime connected ✅');
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(offersChannel);
     };
   }, [user, addNotification]);
 
@@ -170,7 +315,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       markAllAsRead,
       clearNotifications,
       activeToast,
-      closeToast
+      closeToast,
+      notificationPermission,
+      fcmEnabled,
     }}>
       {children}
     </NotificationContext.Provider>
