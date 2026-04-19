@@ -21,6 +21,48 @@ function loadRazorpayScript(): Promise<boolean> {
   });
 }
 
+// Helper to call Edge Functions with robust error handling and logging
+async function callEdgeFunction(name: string, body: any) {
+  console.log(`Calling Edge Function [${name}]`, {
+      platform: window.location.origin,
+      body: JSON.stringify(body).substring(0, 100) + "..."
+  });
+
+  const { data, error } = await supabase.functions.invoke(name, {
+    body,
+  });
+
+  if (error) {
+    console.error(`Edge Function [${name}] Network Error:`, error);
+    
+    // Check for specific fetch/connectivity issues common in APKs
+    if (error.message?.includes('Failed to send request')) {
+        throw new Error(`Connection Error: APK could not reach the server. Please check internet connection and ensure Supabase URL is correct.`);
+    }
+
+    let detailedError = `Failed to contact server [${name}]`;
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errorBody = await error.context.json();
+        if (errorBody && errorBody.error) detailedError = errorBody.error;
+      }
+    } catch(e) {}
+    
+    if (detailedError.includes("Failed to contact server") && error.message) {
+        detailedError = error.message;
+    }
+    
+    throw new Error(detailedError);
+  }
+
+  if (data?.error) {
+    console.error(`Edge Function [${name}] Business Logic Error:`, data.error);
+    throw new Error(data.error);
+  }
+
+  return data;
+}
+
 // Create Razorpay order via Edge Function
 export async function createRazorpayOrder(amount: number): Promise<{
   id: string;
@@ -28,24 +70,11 @@ export async function createRazorpayOrder(amount: number): Promise<{
   currency: string;
   key_id: string;
 }> {
-  const { data, error } = await supabase.functions.invoke('create-razorpay-order', {
-    body: {
-      amount,
-      currency: 'INR',
-      receipt: `flashbite_${Date.now()}`,
-    },
+  return await callEdgeFunction('create-razorpay-order', {
+    amount,
+    currency: 'INR',
+    receipt: `flashbite_${Date.now()}`,
   });
-
-  if (error) {
-    console.error('Create order error:', error);
-    throw new Error(error.message || 'Failed to create payment order');
-  }
-
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-
-  return data;
 }
 
 export async function verifyRazorpayPayment(paymentData: {
@@ -54,35 +83,7 @@ export async function verifyRazorpayPayment(paymentData: {
   razorpay_signature: string;
   order_data: Record<string, any>;
 }): Promise<{ success: boolean; order_id: string; payment_id: string }> {
-  const { data, error } = await supabase.functions.invoke('verify-razorpay-payment', {
-    body: paymentData,
-  });
-
-  if (error) {
-    console.error('Verify payment raw error:', error);
-    let detailedError = "Payment verification failed";
-    
-    // Attempt to extract the JSON error from Supabase Functions response context
-    try {
-      if (error.context && typeof error.context.json === 'function') {
-        const errorBody = await error.context.json();
-        if (errorBody && errorBody.error) detailedError = errorBody.error;
-      }
-    } catch(e) {}
-    
-    // If we could not extract context json, fallback to message
-    if (detailedError === "Payment verification failed" && error.message) {
-        detailedError = error.message;
-    }
-    
-    throw new Error(detailedError);
-  }
-
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-
-  return data;
+  return await callEdgeFunction('verify-razorpay-payment', paymentData);
 }
 
 // Open Razorpay checkout popup

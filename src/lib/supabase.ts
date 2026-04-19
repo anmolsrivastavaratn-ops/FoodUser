@@ -9,6 +9,8 @@ const isConfigured = supabaseUrl &&
 
 if (!isConfigured) {
   console.warn('Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment variables.');
+} else {
+  console.log('Supabase client initialized with URL:', supabaseUrl);
 }
 
 export const supabase = createClient(
