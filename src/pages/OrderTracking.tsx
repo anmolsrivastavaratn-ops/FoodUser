@@ -14,7 +14,8 @@ import {
   Clock,
   Phone,
   BellRing,
-  XCircle
+  XCircle,
+  Store
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -104,17 +105,70 @@ export function OrderTracking() {
   if (loading) return <div className="flex justify-center py-20"><div className="w-10 h-10 border-4 border-brand-neon border-t-transparent rounded-full animate-spin" /></div>;
   if (!order) return <div className="text-center py-20">Order not found</div>;
 
-  const steps = [
+  const restSteps = [
     { key: 'PENDING', label: 'Placed', icon: Package, description: 'Waiting for restaurant' },
-    { key: 'ACCEPTED', label: 'Accepted', icon: CheckCircle2, description: 'Finding delivery partner' },
-    { key: 'ASSIGNED', label: 'Assigned', icon: Truck, description: 'Partner on the way to restaurant' },
+    { key: 'ACCEPTED', label: 'Accepted', icon: CheckCircle2, description: 'Restaurant confirmed order' },
     { key: 'PREPARING', label: 'Preparing', icon: ChefHat, description: 'Restaurant is preparing your food' },
     { key: 'PREPARED', label: 'Prepared', icon: CheckCircle2, description: 'Food is ready for pickup' },
-    { key: 'PICKED_UP', label: 'Picked Up', icon: ChefHat, description: 'Partner reached restaurant' },
+  ];
+
+  const delSteps = [
+    { key: 'ASSIGNED', label: 'Assigned', icon: Truck, description: 'Partner heading to restaurant' },
+    { key: 'PICKED_UP', label: 'Picked Up', icon: Package, description: 'Partner collected your order' },
     { key: 'OUT_FOR_DELIVERY', label: 'On the Way', icon: Truck, description: 'Partner is heading to you' },
     { key: 'DELIVERED', label: 'Delivered', icon: CheckCircle2, description: 'Enjoy your meal!' },
-    { key: 'REJECTED', label: 'Rejected', icon: XCircle, description: 'Order could not be processed' },
   ];
+
+  const getStepStatus = (stepKey: string) => {
+    if (order.status === 'REJECTED') {
+      if (stepKey === 'PENDING') return 'completed';
+      return 'cancelled';
+    }
+    
+    // Define exact chronological flow to determine completed steps
+    const flow = ['PENDING', 'ACCEPTED', 'ASSIGNED', 'PREPARING', 'PREPARED', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+    
+    const currentIdx = flow.indexOf(order.status);
+    const stepIdx = flow.indexOf(stepKey);
+    
+    if (currentIdx === -1) return 'pending'; // Unknown status
+    
+    if (stepIdx < currentIdx) return 'completed';
+    if (stepIdx === currentIdx) return 'current';
+    return 'pending';
+  };
+
+  const renderTimeline = (stepsArray: any[]) => (
+    <div className="relative space-y-6 before:absolute before:left-[19px] before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200/60">
+      {stepsArray.map((step) => {
+        const status = getStepStatus(step.key);
+        const Icon = step.icon;
+        
+        return (
+          <div key={step.key} className="relative flex gap-4 items-start">
+            <div className={cn(
+              "z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-500 shadow-sm",
+              status === 'completed' ? "bg-brand-neon text-white" : 
+              status === 'current' ? "bg-white text-brand-neon ring-4 ring-brand-neon/20 border-2 border-brand-neon" : 
+              status === 'cancelled' ? "bg-red-50 text-red-500 border-2 border-red-100" :
+              "bg-gray-50 border-2 border-gray-200 text-gray-400"
+            )}>
+              {status === 'completed' ? <CheckCircle2 className="w-5 h-5" /> : 
+               status === 'cancelled' ? <XCircle className="w-5 h-5" /> : 
+               <Icon className="w-4 h-4" />}
+            </div>
+            <div className={cn(
+              "flex-1 transition-opacity duration-500 pt-1.5",
+              status === 'pending' || status === 'cancelled' ? "opacity-50" : "opacity-100"
+            )}>
+              <h3 className={cn("font-bold text-sm sm:text-base leading-none mb-1", status === 'current' ? "text-brand-neon" : "text-gray-900")}>{step.label}</h3>
+              <p className="text-gray-500 text-[10px] sm:text-xs leading-tight">{step.description}</p>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   const getStatusMessage = (status: string) => {
     switch (status) {
@@ -131,7 +185,6 @@ export function OrderTracking() {
     }
   };
 
-  const currentStepIndex = steps.findIndex(s => s.key === order.status);
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-12">
@@ -232,32 +285,20 @@ export function OrderTracking() {
               </div>
             )}
 
-            <div className="relative space-y-8 before:absolute before:left-[19px] before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-100">
-              {steps.map((step, index) => {
-                const isCompleted = index < currentStepIndex;
-                const isCurrent = index === currentStepIndex;
-                const Icon = step.icon;
-
-                return (
-                  <div key={step.key} className="relative flex gap-6 items-start">
-                    <div className={cn(
-                      "z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-500 shadow-sm",
-                      isCompleted ? "bg-brand-neon text-white" : 
-                      isCurrent ? "bg-brand-neon/10 text-brand-neon ring-4 ring-brand-neon/5" : 
-                      "bg-white border-2 border-gray-100 text-gray-300"
-                    )}>
-                      {isCompleted ? <CheckCircle2 className="w-6 h-6" /> : <Icon className="w-5 h-5" />}
-                    </div>
-                    <div className={cn(
-                      "flex-1 transition-opacity duration-500",
-                      index > currentStepIndex ? "opacity-30" : "opacity-100"
-                    )}>
-                      <h3 className={cn("font-bold text-lg", isCurrent ? "text-brand-neon" : "text-gray-900")}>{step.label}</h3>
-                      <p className="text-gray-500 text-sm">{step.description}</p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
+              <div className="bg-orange-50/30 p-5 sm:p-6 rounded-3xl border border-orange-100/50">
+                <h3 className="font-black text-sm sm:text-base text-gray-900 mb-6 flex items-center gap-2 uppercase tracking-tight">
+                  <Store className="w-4 h-4 text-brand-neon"/> Restaurant Status
+                </h3>
+                {renderTimeline(restSteps)}
+              </div>
+              
+              <div className="bg-blue-50/30 p-5 sm:p-6 rounded-3xl border border-blue-100/50">
+                <h3 className="font-black text-sm sm:text-base text-gray-900 mb-6 flex items-center gap-2 uppercase tracking-tight">
+                  <Truck className="w-4 h-4 text-blue-500"/> Delivery Status
+                </h3>
+                {renderTimeline(delSteps)}
+              </div>
             </div>
           </div>
         </div>

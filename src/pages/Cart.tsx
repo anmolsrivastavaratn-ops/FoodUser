@@ -16,7 +16,7 @@ export function Cart() {
   const navigate = useNavigate();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  
+
   // Address Verification State
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [isEditingAddress, setIsEditingAddress] = useState(false);
@@ -28,11 +28,11 @@ export function Cart() {
     landmark: '',
     phone: user?.phone || ''
   });
-  
+
   // Pre-fill from user context if available
   const [phone, setPhone] = useState(user?.phone || '');
   const [address, setAddress] = useState(user?.address || '');
-  
+
   // Update local state if user context changes (e.g. after login)
   useEffect(() => {
     if (user) {
@@ -41,20 +41,20 @@ export function Cart() {
       setAddressForm(prev => ({ ...prev, phone: user.phone || '' }));
     }
   }, [user]);
-  
+
   // Coupon State
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<any>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
-  
+
   // Payment State - Online only (Razorpay)
   const [paymentMethod] = useState('ONLINE');
 
   const deliveryFee = total < 120 ? 32 : total < 170 ? 34 : 35;
   const platformFee = total < 100 ? 12 : total < 170 ? 13 : total <= 300 ? 15 : 16;
   const packagingFee = 10;
-  
+
   let discountAmount = 0;
   if (appliedCoupon) {
     if (appliedCoupon.discount_type === 'percentage') {
@@ -63,19 +63,19 @@ export function Cart() {
       discountAmount = appliedCoupon.value;
     }
   }
-  
+
   const finalTotal = total + deliveryFee + platformFee + packagingFee - discountAmount;
 
   const handleApplyCoupon = async () => {
     const restaurantId = items[0]?.restaurant_id;
     if (!couponCode || !restaurantId) return;
-    
+
     setCouponLoading(true);
     setCouponError(null);
-    
+
     try {
       const cleanCode = couponCode.trim().toUpperCase();
-      
+
       // Try restaurant specific coupon first
       let { data: offer, error } = await supabase
         .from('offers')
@@ -84,7 +84,7 @@ export function Cart() {
         .eq('coupon_code', cleanCode)
         .eq('is_active', true)
         .single();
-        
+
       if (error || !offer) {
         // Try global coupon
         const { data: globalOffer, error: globalError } = await supabase
@@ -94,13 +94,13 @@ export function Cart() {
           .eq('coupon_code', cleanCode)
           .eq('is_active', true)
           .single();
-          
+
         if (globalError || !globalOffer) {
           throw new Error('Invalid or Expired Coupon!');
         }
         offer = globalOffer;
       }
-      
+
       setAppliedCoupon(offer);
       setCouponCode('');
     } catch (err: any) {
@@ -124,10 +124,10 @@ export function Cart() {
   const handleCheckout = async () => {
     // If user has an address and is NOT editing, use the existing one
     // Otherwise, construct from form
-    const finalAddress = (user?.address && !isEditingAddress) 
-      ? user.address 
+    const finalAddress = (user?.address && !isEditingAddress)
+      ? user.address
       : `${addressForm.street}, ${addressForm.landmark ? addressForm.landmark + ', ' : ''}${addressForm.city}, ${addressForm.state} - ${addressForm.pincode}`;
-    
+
     const finalPhone = (user?.phone && !isEditingAddress)
       ? user.phone
       : addressForm.phone;
@@ -147,12 +147,12 @@ export function Cart() {
 
     try {
       const restaurantId = items[0]?.restaurant_id || null;
-      
+
       // Update user profile
       if (user) {
         await supabase
           .from('users')
-          .upsert({ 
+          .upsert({
             id: user.id,
             name: user.name,
             address: finalAddress,
@@ -260,7 +260,7 @@ export function Cart() {
                   <span className="text-brand-neon font-bold text-sm sm:text-base">{formatCurrency(item.discount_price)}</span>
                 </div>
               </div>
-              
+
               <div className="flex items-center gap-2 sm:gap-3 bg-gray-50 rounded-xl p-1 border border-gray-100">
                 <button
                   onClick={() => updateQuantity(item.id, item.quantity - 1)}
@@ -333,7 +333,7 @@ export function Cart() {
               <Tag className="w-5 h-5 text-brand-neon" />
               Apply Coupon
             </h3>
-            
+
             {appliedCoupon ? (
               <div className="bg-brand-neon/5 border border-brand-neon/20 p-3 rounded-xl flex items-center justify-between">
                 <div>
@@ -434,7 +434,7 @@ export function Cart() {
           {isCheckingOut ? 'Placing Order...' : 'Place Order'}
           {!isCheckingOut && <ArrowRight className="w-6 h-6" />}
         </button>
-        
+
         <p className="text-center text-gray-300 text-xs mt-4">
           By placing order, you agree to our terms. Deals are subject to availability.
         </p>
@@ -474,7 +474,7 @@ export function Cart() {
                         <p className="text-gray-700 font-bold leading-relaxed">{user.address}</p>
                       </div>
                     </div>
-                    
+
                     <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
                       <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Contact Number</p>
                       <div className="flex items-center gap-3">
@@ -501,7 +501,7 @@ export function Cart() {
                 ) : (
                   <div className="space-y-4">
                     <p className="text-sm font-bold text-gray-500 mb-4">Please provide your delivery details to continue.</p>
-                    
+
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Pincode</label>

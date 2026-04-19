@@ -2,12 +2,11 @@
 
 import React, { memo } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag, User, Zap, LogOut, Home as HomeIcon, Database } from 'lucide-react';
+import { ShoppingBag, User, Zap, LogOut, Home as HomeIcon, Database, Download } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { NotificationBell } from './NotificationBell';
 import { SupabaseStatus } from './SupabaseStatus';
-import { PWAInstallPrompt } from './PWAInstallPrompt';
 import { Logo } from './Logo';
 
 export const Navbar = memo(() => {
@@ -23,12 +22,31 @@ export const Navbar = memo(() => {
 
         <div className="flex items-center gap-1 sm:gap-6">
           <div className="hidden lg:flex items-center gap-4">
-            <PWAInstallPrompt />
+            <a 
+              href="/flashbite.apk" 
+              download="FlashBite.apk"
+              className="flex items-center gap-2 bg-brand-neon/10 text-brand-neon hover:bg-brand-neon hover:text-white px-4 py-2 rounded-2xl font-bold transition-all text-sm shadow-sm"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Download Android App"
+            >
+              <Download className="w-4 h-4" />
+              <span>Get App</span>
+            </a>
             <SupabaseStatus />
           </div>
           
-          <div className="lg:hidden">
-            <PWAInstallPrompt />
+          <div className="lg:hidden flex items-center gap-2">
+            <a 
+              href="/flashbite.apk" 
+              download="FlashBite.apk"
+              className="p-2 bg-brand-neon/10 text-brand-neon hover:bg-brand-neon hover:text-white rounded-xl transition-all shadow-sm"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Download Android App"
+            >
+              <Download className="w-5 h-5" />
+            </a>
           </div>
           
           <Link to="/" className="p-2 sm:p-3 hover:bg-gray-50 rounded-2xl transition-all flex items-center gap-2 group">

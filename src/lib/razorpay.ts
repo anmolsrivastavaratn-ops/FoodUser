@@ -48,7 +48,6 @@ export async function createRazorpayOrder(amount: number): Promise<{
   return data;
 }
 
-// Verify payment via Edge Function
 export async function verifyRazorpayPayment(paymentData: {
   razorpay_order_id: string;
   razorpay_payment_id: string;
@@ -60,8 +59,23 @@ export async function verifyRazorpayPayment(paymentData: {
   });
 
   if (error) {
-    console.error('Verify payment error:', error);
-    throw new Error(error.message || 'Payment verification failed');
+    console.error('Verify payment raw error:', error);
+    let detailedError = "Payment verification failed";
+    
+    // Attempt to extract the JSON error from Supabase Functions response context
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errorBody = await error.context.json();
+        if (errorBody && errorBody.error) detailedError = errorBody.error;
+      }
+    } catch(e) {}
+    
+    // If we could not extract context json, fallback to message
+    if (detailedError === "Payment verification failed" && error.message) {
+        detailedError = error.message;
+    }
+    
+    throw new Error(detailedError);
   }
 
   if (data?.error) {
@@ -92,7 +106,7 @@ export async function openRazorpayCheckout(options: {
   }
 
   return new Promise((resolve, reject) => {
-    const rzp = new (window as any).Razorpay({
+    const rzpOptions = {
       key: options.keyId,
       amount: options.amount,
       currency: options.currency,
@@ -109,12 +123,17 @@ export async function openRazorpayCheckout(options: {
         color: '#FF5200',
         backdrop_color: 'rgba(0,0,0,0.6)',
       },
+      retry: {
+        enabled: true,
+        max_count: 4
+      },
       modal: {
         ondismiss: () => {
           reject(new Error('Payment cancelled by user'));
         },
         confirm_close: true,
         escape: false,
+        animation: true,
       },
       handler: (response: any) => {
         resolve({
@@ -123,13 +142,50 @@ export async function openRazorpayCheckout(options: {
           razorpay_signature: response.razorpay_signature,
         });
       },
-    });
+    };
 
-    rzp.on('payment.failed', (response: any) => {
-      console.error('Razorpay payment failed:', response.error);
-      reject(new Error(response.error.description || 'Payment failed'));
-    });
+    import('./platform').then(({ isNativePlatform }) => {
+      // The Cordova plugin exposes RazorpayCheckout globally
+      const RazorpayCheckout = (window as any).RazorpayCheckout;
+      
+      if (isNativePlatform() && RazorpayCheckout) {
+        // Use Native Cordova SDK - ensure amount is string as required by native layer
+        const nativeOptions = {
+          ...rzpOptions,
+          amount: rzpOptions.amount.toString()
+        };
+        
+        RazorpayCheckout.open(
+          nativeOptions,
+          (response: any) => {
+            console.log("Raw Native Razorpay Response:", JSON.stringify(response));
+            
+            // Normalize: If the plugin returned a raw string, it is the payment_id
+            let payload = response;
+            if (typeof response === "string") {
+              payload = { razorpay_payment_id: response };
+            }
 
-    rzp.open();
+            resolve({
+              razorpay_order_id: payload.razorpay_order_id || options.orderId, // Fallback to our order id if missing
+              razorpay_payment_id: payload.razorpay_payment_id,
+              razorpay_signature: payload.razorpay_signature || "", // Pass empty if missing
+            });
+          },
+          (error: any) => {
+            console.error('Razorpay Native payment failed:', error);
+            reject(new Error(error.description || error.code || 'Payment failed'));
+          }
+        );
+      } else {
+        // Use Web SDK
+        const rzp = new (window as any).Razorpay(rzpOptions);
+        rzp.on('payment.failed', (response: any) => {
+          console.error('Razorpay Web payment failed:', response.error);
+          reject(new Error(response.error.description || 'Payment failed'));
+        });
+        rzp.open();
+      }
+    });
   });
 }

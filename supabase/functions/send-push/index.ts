@@ -92,17 +92,48 @@ async function sendFCMNotification(
 ): Promise<boolean> {
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
 
+  // FCM v1 payload with BOTH android and webpush blocks.
+  // - 'android' block: ensures native Capacitor Android app gets high-priority,
+  //   visible notifications with sound, vibration, and proper channel.
+  // - 'webpush' block: ensures PWA/browser gets proper web push.
+  // - 'notification' block: top-level notification shown by OS automatically.
+  // - 'data' block: custom data passed to the app for handling.
   const message = {
     message: {
       token: fcmToken,
       notification: {
-        title,
-        body,
+        title: title,
+        body: body,
       },
-      webpush: {
+      data: {
+        ...data,
+        title: String(title),
+        body: String(body),
+      },
+      // ─── Android Native (Capacitor) Configuration ───
+      android: {
+        priority: "high" as const,
         notification: {
-          title,
-          body,
+          title: title,
+          body: body,
+          color: "#FF5200",
+          sound: "default",
+          channel_id: "flashbite-orders",
+          default_vibrate_timings: true,
+          default_light_settings: true,
+          notification_priority: "PRIORITY_HIGH" as const,
+          visibility: "PUBLIC" as const,
+          tag: data.tag || "flashbite-push",
+        },
+      },
+      // ─── Web Push (PWA / Browser) Configuration ───
+      webpush: {
+        headers: {
+          Urgency: "high"
+        },
+        notification: {
+          title: title,
+          body: body,
           icon: "https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=192&font-size=0.5&bold=true",
           badge: "https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=72&font-size=0.5&bold=true",
           vibrate: [200, 100, 200, 100, 200],
@@ -113,8 +144,7 @@ async function sendFCMNotification(
         fcm_options: {
           link: data.orderId ? `/order/${data.orderId}` : "/",
         },
-      },
-      data,
+      }
     },
   };
 

@@ -5,6 +5,15 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { showNativeNotification, getNotificationPermission } from '../lib/pushNotifications';
 import { getFCMToken, onFCMMessage, sendFirebaseConfigToSW, isFirebaseConfigured } from '../lib/firebase';
+import { isNativePlatform } from '../lib/platform';
+import {
+  initNativePush,
+  setupNativeNotificationListeners,
+  onNativeNotificationReceived,
+  onNativeNotificationTapped,
+  createNotificationChannels,
+  removeAllNativeListeners,
+} from '../lib/capacitorPush';
 
 export interface Notification {
   id: string;
@@ -45,14 +54,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [fcmEnabled, setFcmEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fcmInitializedRef = useRef(false);
+  const nativeInitializedRef = useRef(false);
 
   // Initialize audio
   useEffect(() => {
     audioRef.current = new Audio(NOTIFICATION_SOUND_URL);
   }, []);
 
-  // Track permission changes
+  // Track permission changes (only on web)
   useEffect(() => {
+    if (isNativePlatform()) return; // Native handles permissions differently
     const interval = setInterval(() => {
       const current = getNotificationPermission();
       setNotificationPermission(current);
@@ -60,8 +71,83 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => clearInterval(interval);
   }, []);
 
-  // ─── FCM Setup ───
+  // ─── Capacitor Native Push Setup ───
   useEffect(() => {
+    if (!isNativePlatform()) return;
+    if (!user || nativeInitializedRef.current) return;
+
+    async function setupNativePush() {
+      try {
+        // Create Android notification channels first
+        await createNotificationChannels();
+
+        // Initialize native push and get FCM token
+        const token = await initNativePush();
+
+        if (token) {
+          // Save native FCM token to Supabase (same table as web tokens)
+          const { error } = await supabase
+            .from('push_subscriptions')
+            .upsert(
+              {
+                user_id: user!.id,
+                fcm_token: token,
+                device_info: `native-${navigator.userAgent.substring(0, 150)}`,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'user_id,fcm_token' }
+            );
+
+          if (error) {
+            console.warn('[FlashBite Native] Failed to save FCM token:', error.message);
+          } else {
+            console.info('[FlashBite Native] FCM token saved to Supabase ✅');
+            setFcmEnabled(true);
+          }
+        }
+
+        // Set up notification listeners
+        setupNativeNotificationListeners();
+
+        // Handle foreground notifications from FCM
+        onNativeNotificationReceived((data) => {
+          addNotification({
+            orderId: data.orderId,
+            title: data.title || 'FlashBite',
+            message: data.body || 'New update!',
+            status: data.status || 'INFO',
+            type: data.type === 'warning' ? 'warning' : data.type === 'success' ? 'success' : 'info',
+            category: (data.category as 'order' | 'offer' | 'general') || 'general',
+          });
+        });
+
+        // Handle notification tap → navigate to order
+        onNativeNotificationTapped((data) => {
+          if (data.orderId) {
+            // Navigate to order page
+            window.location.hash = '';
+            window.location.href = `/order/${data.orderId}`;
+          }
+        });
+
+        nativeInitializedRef.current = true;
+        setNotificationPermission('granted');
+        console.info('[FlashBite Native] Push notifications fully initialized ✅');
+      } catch (err) {
+        console.warn('[FlashBite Native] Push setup failed:', err);
+      }
+    }
+
+    setupNativePush();
+
+    return () => {
+      removeAllNativeListeners();
+    };
+  }, [user]);
+
+  // ─── Web FCM Setup (existing code, only runs on web) ───
+  useEffect(() => {
+    if (isNativePlatform()) return; // Skip on native
     if (!user || fcmInitializedRef.current) return;
     if (notificationPermission !== 'granted') return;
     if (!isFirebaseConfigured) return;

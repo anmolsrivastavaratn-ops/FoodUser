@@ -60,21 +60,46 @@ serve(async (req: Request) => {
       order_data,
     } = body;
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      throw new Error("Missing payment verification fields");
+    if (!razorpay_payment_id) {
+      throw new Error("Missing payment_id");
     }
 
-    // Verify the payment signature
-    const isValid = await verifySignature(
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      RAZORPAY_KEY_SECRET
-    );
+    let isValid = false;
+
+    // Direct API verification if signature is absent (common in native test mode)
+    if (!razorpay_signature && razorpay_payment_id && razorpay_order_id) {
+      console.log("No signature given, falling back to direct Razorpay API fetch");
+      const auth = btoa(`${Deno.env.get("RAZORPAY_KEY_ID")}:${RAZORPAY_KEY_SECRET}`);
+      const rzpResponse = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
+        headers: { Authorization: `Basic ${auth}` }
+      });
+      
+      const paymentDetails = await rzpResponse.json();
+      
+      if (!rzpResponse.ok) {
+        throw new Error("Could not fetch payment details from Razorpay: " + JSON.stringify(paymentDetails));
+      }
+      
+      // Verify the payment is captured/authorized and belongs to our order
+      if ((paymentDetails.status === 'captured' || paymentDetails.status === 'authorized') && 
+          paymentDetails.order_id === razorpay_order_id) {
+        isValid = true;
+      } else {
+        console.error("Payment status:", paymentDetails.status, "Expected Order:", razorpay_order_id, "Actual Order:", paymentDetails.order_id);
+      }
+    } else if (razorpay_signature && razorpay_order_id) {
+      // Verify via HMAC signature
+      isValid = await verifySignature(
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature,
+        RAZORPAY_KEY_SECRET
+      );
+    }
 
     if (!isValid) {
-      console.error("Payment signature verification FAILED!");
-      throw new Error("Payment verification failed. Signature mismatch.");
+      console.error("Payment verification FAILED!");
+      throw new Error("Payment verification failed. Invalid payload or uncaptured payment.");
     }
 
     console.log("Payment verified successfully:", razorpay_payment_id);

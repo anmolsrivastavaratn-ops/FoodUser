@@ -8,7 +8,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn, formatCurrency } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
-import { PWAInstallPrompt } from '../components/PWAInstallPrompt';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 export function Home() {
@@ -197,10 +196,6 @@ export function Home() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
-      {/* PWA Install Banner for Mobile */}
-      <div className="lg:hidden mb-6 flex justify-center">
-        <PWAInstallPrompt />
-      </div>
 
       {error && (
         <div className="mb-8 p-4 bg-red-50 border border-red-100 rounded-2xl flex items-center gap-3 text-red-600">

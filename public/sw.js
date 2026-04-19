@@ -131,57 +131,30 @@ self.addEventListener('notificationclose', (event) => {
 // Requires Firebase project configuration
 // ═══════════════════════════════════════════════════════════════
 
-// ─── Push Event: Received when FCM sends a push message ───
-self.addEventListener('push', (event) => {
-  console.log('[FlashBite SW] Push event received');
-
-  if (!event.data) return;
-
-  let payload;
-  try {
-    payload = event.data.json();
-  } catch (e) {
-    payload = { notification: { title: 'FlashBite', body: event.data.text() } };
-  }
-
-  const notification = payload.notification || {};
-  const data = payload.data || {};
-
-  const title = notification.title || data.title || 'FlashBite 🍔';
-  const body = notification.body || data.body || 'You have a new notification!';
-
-  const options = {
-    body,
-    icon: notification.icon || 'https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=192&font-size=0.5&bold=true',
-    badge: 'https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=72&font-size=0.5&bold=true',
-    vibrate: [200, 100, 200, 100, 200],
-    tag: data.tag || 'flashbite-push-' + Date.now(),
-    data: data,
-    image: notification.image || undefined,
-    requireInteraction: data.type === 'order_update', // Keep order notifications visible
-    renotify: true,
-    actions: [
-      { action: 'open', title: '🔍 View' },
-      { action: 'dismiss', title: '✖ Dismiss' },
-    ],
-  };
-
-  event.waitUntil(
-    self.registration.showNotification(title, options)
-  );
-});
+// Custom 'push' listener removed.
+// We now rely entirely on Firebase SDK's native background handler below
+// which provides WhatsApp/YouTube style system-level push notifications
+// without JS awakening delays.
 
 // ─── Firebase FCM Initialization (for background messages) ───
 function initializeFirebaseFCM() {
-  if (!self.__firebaseConfig) return;
-
   try {
     // Dynamic import of Firebase compat scripts for SW
     importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
     importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 
     if (typeof firebase !== 'undefined') {
-      firebase.initializeApp(self.__firebaseConfig);
+      if (!firebase.apps.length) {
+        firebase.initializeApp({
+          apiKey: "AIzaSyBYFe8s2OZ2BVVuftaMDdJQxYWx0k9Cftw",
+          authDomain: "my-portfolio-7c5aa.firebaseapp.com",
+          projectId: "my-portfolio-7c5aa",
+          storageBucket: "my-portfolio-7c5aa.firebasestorage.app",
+          messagingSenderId: "898694127714",
+          appId: "1:898694127714:web:324cd820a3f3bfa146b13b"
+        });
+      }
+      
       const messaging = firebase.messaging();
 
       // Handle background messages from FCM
@@ -211,3 +184,6 @@ function initializeFirebaseFCM() {
     console.warn('[FlashBite SW] FCM initialization in SW failed:', err);
   }
 }
+
+// Call it immediately so it is active even if the SW wakes up from background
+initializeFirebaseFCM();

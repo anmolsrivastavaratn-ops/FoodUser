@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "898694127714",
+    "project_id": "my-portfolio-7c5aa",
+    "storage_bucket": "my-portfolio-7c5aa.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:898694127714:android:6ba39797e5633be746b13b",
+        "android_client_info": {
+          "package_name": "com.flashbite.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDvWQv0mjg0U1RmV1Vt2xTM3U4SDmSNWMU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

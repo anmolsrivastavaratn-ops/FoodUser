@@ -1,13 +1,12 @@
 "use client";
 
 import * as React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { NotificationToast } from './components/NotificationToast';
-import { PWAInstallPopup } from './components/PWAInstallPopup';
 import { NotificationPermission } from './components/NotificationPermission';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
@@ -17,6 +16,83 @@ import { Profile } from './pages/Profile';
 import { Admin } from './pages/Admin';
 import { OrderTracking } from './pages/OrderTracking';
 import { Login } from './pages/Login';
+import { isNativePlatform } from './lib/platform';
+
+// ─── Capacitor Native Initialization ───
+// Only loads on native platforms (Android/iOS)
+function CapacitorInit() {
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (!isNativePlatform()) return;
+
+    let cleanup: (() => void) | undefined;
+
+    async function initCapacitor() {
+      try {
+        // StatusBar: Make it match the app theme
+        const { StatusBar, Style } = await import('@capacitor/status-bar');
+        await StatusBar.setBackgroundColor({ color: '#FF5200' });
+        await StatusBar.setStyle({ style: Style.Dark });
+        console.info('[FlashBite] StatusBar configured ✅');
+      } catch (err) {
+        // StatusBar not available on web
+      }
+
+      try {
+        // SplashScreen: Hide after app is ready
+        const { SplashScreen } = await import('@capacitor/splash-screen');
+        await SplashScreen.hide();
+      } catch (err) {
+        // SplashScreen not available
+      }
+
+      try {
+        // App lifecycle: handle back button and deep links
+        const { App: CapApp } = await import('@capacitor/app');
+
+        // Handle back button on Android
+        const backHandler = await CapApp.addListener('backButton', ({ canGoBack }) => {
+          if (canGoBack) {
+            window.history.back();
+          } else {
+            CapApp.exitApp();
+          }
+        });
+
+        // Handle app URL open (deep links)
+        const urlHandler = await CapApp.addListener('appUrlOpen', (event) => {
+          // Example: flashbite://order/123
+          const slug = event.url.split('.app').pop();
+          if (slug) {
+            navigate(slug);
+          }
+        });
+
+        // Handle app state changes
+        const stateHandler = await CapApp.addListener('appStateChange', ({ isActive }) => {
+          console.log('[FlashBite] App state:', isActive ? 'foreground' : 'background');
+        });
+
+        cleanup = () => {
+          backHandler.remove();
+          urlHandler.remove();
+          stateHandler.remove();
+        };
+      } catch (err) {
+        console.warn('[FlashBite] App plugin init failed:', err);
+      }
+    }
+
+    initCapacitor();
+
+    return () => {
+      if (cleanup) cleanup();
+    };
+  }, [navigate]);
+
+  return null; // This component renders nothing
+}
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -45,9 +121,10 @@ export default function App() {
         <NotificationProvider>
           <CartProvider>
             <Router>
+              {/* Initialize Capacitor plugins on native */}
+              <CapacitorInit />
               <div className="min-h-screen flex flex-col">
                 <NotificationToast />
-                <PWAInstallPopup />
                 <NotificationPermission />
                 <Navbar />
               <main className="flex-1">

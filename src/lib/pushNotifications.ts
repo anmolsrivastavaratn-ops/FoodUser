@@ -1,21 +1,33 @@
 /**
  * Push Notification Utilities for FlashBite
  * Handles Notification API permission and showing native OS notifications
+ * 
+ * Now supports both:
+ * - Web browser (Notification API + Service Worker)
+ * - Native Capacitor (Local Notifications plugin)
  */
+
+import { isNativePlatform } from './platform';
+import { showNativeLocalNotification } from './capacitorPush';
 
 // Check if browser supports notifications
 export function isNotificationSupported(): boolean {
+  if (isNativePlatform()) return true; // Native always supports
   return 'Notification' in window && 'serviceWorker' in navigator;
 }
 
 // Get current permission status
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (isNativePlatform()) return 'granted'; // Native handles its own permissions
   if (!('Notification' in window)) return 'unsupported';
   return Notification.permission;
 }
 
 // Request notification permission from the user
 export async function requestNotificationPermission(): Promise<boolean> {
+  // On native, permission is handled by Capacitor push plugin
+  if (isNativePlatform()) return true;
+
   if (!('Notification' in window)) {
     console.warn('[FlashBite] This browser does not support notifications');
     return false;
@@ -52,6 +64,13 @@ export async function showNativeNotification(
     image?: string;
   }
 ): Promise<void> {
+  // ─── Native Capacitor: Use Local Notifications plugin ───
+  if (isNativePlatform()) {
+    await showNativeLocalNotification(title, body, options?.data);
+    return;
+  }
+
+  // ─── Web Browser: Use Notification API + Service Worker ───
   if (Notification.permission !== 'granted') return;
 
   const defaultIcon = 'https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=192&font-size=0.5&bold=true';
@@ -90,6 +109,7 @@ export async function showNativeNotification(
 
 // Send a message to the service worker (for when we need SW to show notification)
 export async function postMessageToSW(message: Record<string, any>): Promise<void> {
+  if (isNativePlatform()) return; // Not needed on native
   if (!('serviceWorker' in navigator)) return;
 
   try {
