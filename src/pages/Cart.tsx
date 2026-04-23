@@ -9,13 +9,16 @@ import { Trash2, ArrowRight, ShoppingBag, AlertCircle, MapPin, Tag, CreditCard, 
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../lib/supabase';
 import { createRazorpayOrder, openRazorpayCheckout, verifyRazorpayPayment } from '../lib/razorpay';
+import { PaymentModal } from '../components/PaymentModal';
 
 export function Cart() {
   const { items, removeFromCart, updateQuantity, total, clearCart } = useCart();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingOrderData, setPendingOrderData] = useState<any>(null);
 
   // Address Verification State
   const [showAddressModal, setShowAddressModal] = useState(false);
@@ -145,11 +148,9 @@ export function Cart() {
     setIsCheckingOut(true);
     setError(null);
 
-    try {
-      const restaurantId = items[0]?.restaurant_id || null;
-
-      // Update user profile
-      if (user) {
+    // Update user profile
+    if (user) {
+      try {
         await supabase
           .from('users')
           .upsert({
@@ -159,59 +160,30 @@ export function Cart() {
             phone: finalPhone,
             role: user.role || 'user'
           });
+      } catch (err) {
+        console.error("Profile update failed (non-critical):", err);
       }
-
-      // Step 1: Create Razorpay order via Edge Function
-      const razorpayOrder = await createRazorpayOrder(finalTotal);
-
-      // Step 2: Open Razorpay checkout popup
-      const paymentResult = await openRazorpayCheckout({
-        orderId: razorpayOrder.id,
-        keyId: razorpayOrder.key_id,
-        amount: razorpayOrder.amount,
-        currency: razorpayOrder.currency,
-        customerName: user.name || 'Customer',
-        customerPhone: finalPhone,
-        description: `FlashBite Order - ${items.length} item(s)`,
-      });
-
-      // Step 3: Verify payment & create order via Edge Function
-      const orderData = {
-        restaurant_id: restaurantId,
-        user_id: user.id,
-        customer_name: user.name,
-        customer_phone: finalPhone,
-        delivery_address: finalAddress,
-        items: items.map(i => ({ id: i.id, title: i.title, quantity: i.quantity, price: i.discount_price })),
-        food_amount: total,
-        delivery_fee: deliveryFee,
-        platform_fee: platformFee,
-        discount_amount: discountAmount,
-        coupon_code: appliedCoupon ? appliedCoupon.coupon_code : null,
-        total_amount: finalTotal,
-      };
-
-      const verification = await verifyRazorpayPayment({
-        razorpay_order_id: paymentResult.razorpay_order_id,
-        razorpay_payment_id: paymentResult.razorpay_payment_id,
-        razorpay_signature: paymentResult.razorpay_signature,
-        order_data: orderData,
-      });
-
-      if (verification.success) {
-        setShowAddressModal(false);
-        clearCart();
-        navigate(`/order/${verification.order_id}`);
-      }
-    } catch (err: any) {
-      if (err.message === 'Payment cancelled by user') {
-        setError('Payment cancelled. You can try again.');
-      } else {
-        setError(err.message || 'Payment failed. Please try again.');
-      }
-    } finally {
-      setIsCheckingOut(false);
     }
+
+    const restaurantId = items[0]?.restaurant_id || null;
+    const orderData = {
+      restaurant_id: restaurantId,
+      user_id: user.id,
+      customer_name: user.name,
+      customer_phone: finalPhone,
+      delivery_address: finalAddress,
+      items: items.map(i => ({ id: i.id, title: i.title, quantity: i.quantity, price: i.discount_price })),
+      food_amount: total,
+      delivery_fee: deliveryFee,
+      platform_fee: platformFee,
+      discount_amount: discountAmount,
+      coupon_code: appliedCoupon ? appliedCoupon.coupon_code : null,
+      total_amount: finalTotal,
+    };
+
+    setPendingOrderData(orderData);
+    setShowPaymentModal(true);
+    setShowAddressModal(false);
   };
 
   if (items.length === 0) {
@@ -591,6 +563,23 @@ export function Cart() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Payment Processing Modal */}
+      {showPaymentModal && pendingOrderData && (
+        <PaymentModal
+          isOpen={showPaymentModal}
+          onClose={() => setShowPaymentModal(false)}
+          orderData={pendingOrderData}
+          onSuccess={(orderId) => {
+            clearCart();
+            navigate(`/order/${orderId}`);
+          }}
+          onCancel={(err) => {
+            setError(err || 'Payment failed');
+            setShowPaymentModal(false);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -5,10 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#FF5200" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="FlashBite" />
-  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#FF5200" />
   <link rel="apple-touch-icon"
     href="https://ui-avatars.com/api/?name=FB&background=FF5200&color=fff&size=192&font-size=0.5&bold=true" />
   <title>FlashBite - Premium Food Delivery</title>
@@ -17,37 +14,6 @@
 <body>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
-  <script>
-    // Skip Service Worker on Capacitor native (uses native FCM instead)
-    var isCapacitor = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
-    if ('serviceWorker' in navigator && !isCapacitor) {
-      window.addEventListener('load', async () => {
-        try {
-          const registration = await navigator.serviceWorker.register('/sw.js', {
-            scope: '/',
-            updateViaCache: 'none'
-          });
-          console.log('[FlashBite] Service Worker registered ✅', registration.scope);
-
-          // Check for updates periodically
-          registration.addEventListener('updatefound', () => {
-            const newWorker = registration.installing;
-            if (newWorker) {
-              newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'activated') {
-                  console.log('[FlashBite] Service Worker updated ✅');
-                }
-              });
-            }
-          });
-        } catch (err) {
-          console.error('[FlashBite] Service Worker registration failed:', err);
-        }
-      });
-    } else if (isCapacitor) {
-      console.log('[FlashBite] Running in Capacitor native mode — SW skipped ✅');
-    }
-  </script>
 </body>
 
 </html>
